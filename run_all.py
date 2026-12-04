@@ -34,11 +34,13 @@ DETAIL_URLS = {
     "小红书": "https://job.xiaohongshu.com/campus/position/{id}",
     "快手": "https://zhaopin.kuaishou.cn/recruit/e/#/official/trainee/job-info/{id}",
     # 以下未验证到可用的详情页，回退到列表页
+    # 京东：岗位详情是弹窗，无独立 URL → 回退列表页（已实测 6 个路由均 404）
     "京东": "https://campus.jd.com/#/jobs",
-    "得物": "https://campus.dewu.com/578078/position/list",
-    "拼多多": "https://careers.pddglobalhr.com/campus/intern",
-    "小米": "https://hr.xiaomi.com/website/opportunities.html?project=%E5%AE%9E%E4%B9%A0",
-    "阿里巴巴": "https://campus-talent.alibaba.com/campus/position?batchId=100000560002",
+    "得物": "https://campus.dewu.com/578078/position/{id}/detail",
+    "拼多多": "https://careers.pddglobalhr.com/campus/intern/detail?positionId={id}",  # 已实测
+    "小米": "https://xiaomi.jobs.f.mioffice.cn/internship/position/{id}/detail",  # 已实测
+    "阿里巴巴": "https://campus-talent.alibaba.com/campus/position/{id}",  # 已实测：/campus/position/{id}
+    # 蚂蚁：详情也是弹窗，positionUrl 字段为空 → 回退列表页（已实测 4 个路由均无效）
     "蚂蚁": "https://talent.antgroup.com/campus-full-list?type=campus_intern&batchId=25051200066269",
 }
 LOG_DIR = ROOT / "logs"

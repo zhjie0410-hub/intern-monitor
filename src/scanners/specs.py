@@ -16,7 +16,7 @@ SPECS: list[dict] = [
         "strategy": "click",
         "list_path": "data.job_post_list",
         "title": "title",
-        "id": "code",
+        "id": "id",          # ★ 得物接口里 code 恒为 None，真正的岗位 id 在 id 字段
         "city": "city_info.name",
         "time": "publish_time",
         "time_kind": "ms",
@@ -39,7 +39,7 @@ SPECS: list[dict] = [
         "api": "/api/wx/position/page",
         "list_path": "body.items",
         "title": "positionName",
-        "id": "reqId",
+        "id": "publishId",   # ★ reqId 全公司相同（2385），publishId 才是岗位唯一 id
         "city": "workCity",
         "time": "publishTime",
         "time_kind": "ms",
@@ -142,7 +142,7 @@ SPECS: list[dict] = [
         "api": "/website/api/agent/searchJobPage",
         "list_path": "data.list",
         "title": "title",
-        "id": "id",
+        "id": "jobPostId",   # ★ 小米：详情页用 jobPostId（id/jobId 都会 404）
         "city": "cityZhNames",
         "time": "publishTime",
         "time_kind": "ms",
@@ -161,7 +161,7 @@ SPECS: list[dict] = [
         "name": "阿里巴巴",
         "entry": "https://campus-talent.alibaba.com/campus/position?batchId=100000560002",
         "api": "/position/search",
-        "list_path": "data.content",
+        "list_path": "content.datas",   # ★ 阿里：岗位数组在 content.datas（totalCount=379）,
         "title": "name",
         "id": "id",
         "city": "workLocations",
@@ -172,16 +172,16 @@ SPECS: list[dict] = [
         "page_start": 1,
         "size_field": "pageSize",
         "page_size": 100,
-        "strategy": "click",
+        "strategy": "replay",   # ★ click 路径在阿里拿不到数据，改走 capture+replay
         "scrolls": 2,
-        "wait": 8000,
+        "wait": 14000,          # ★ 阿里首屏要等 batch 列表加载完才会发搜索请求
     },
     # ---------- 蚂蚁 ----------
     {
         "name": "蚂蚁",
         "entry": "https://talent.antgroup.com/campus-full-list?type=campus_intern&batchId=25051200066269",
         "api": "/api/campus/position/search",
-        "list_path": "data.content",
+        "list_path": "content",   # ★ 该接口是顶层 content，没有 data 包装,
         "title": "name",
         "id": "id",
         "city": "workLocations",

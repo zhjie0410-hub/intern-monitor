@@ -111,6 +111,25 @@ def _city(value) -> str:
     return str(value or "")
 
 
+def _json_size(obj) -> int:
+    """粗略估算一条 JSON 里「岗位条目」的数量，用于在多条响应中挑数据最全的。"""
+    best = 0
+    def walk(o, depth=0):
+        nonlocal best
+        if depth > 6:
+            return
+        if isinstance(o, list):
+            if o and isinstance(o[0], dict):
+                best = max(best, len(o))
+            for v in o[:20]:
+                walk(v, depth + 1)
+        elif isinstance(o, dict):
+            for v in o.values():
+                walk(v, depth + 1)
+    walk(obj)
+    return best
+
+
 def _capture(page, spec: dict, timeout_ms: int = 20000) -> dict | None:
     """打开页面并抓取列表请求。"""
     hit: dict = {}
@@ -129,14 +148,37 @@ def _capture(page, spec: dict, timeout_ms: int = 20000) -> dict | None:
         hit["page"] = page
 
     def on_response(resp):
-        if hit.get("json") is not None:
-            return
+        """保留「数据量最大」的那条响应。
+
+        有些站点（蚂蚁）同一接口会被调两次：第一次筛完返回空壳，第二次才带数据。
+        旧逻辑只认第一条，会把空数组当成结果，导致「抓到 0 条」。
+        """
         if spec["api"] not in resp.url:
             return
         try:
-            hit["json"] = resp.json()
+            data = resp.json()
         except Exception:
-            pass
+            return
+        try:
+            n_new = _json_size(data)
+        except Exception:
+            n_new = 0
+        n_old = _json_size(hit.get("json")) if hit.get("json") is not None else -1
+        if n_new >= n_old:
+            hit["json"] = data
+
+    _trace = {"req": 0, "resp": 0, "resp_json_fail": 0}
+    _orig_on_request, _orig_on_response = on_request, on_response
+
+    def on_request(req):
+        if spec["api"] in req.url:
+            _trace["req"] += 1
+        _orig_on_request(req)
+
+    def on_response(resp):
+        if spec["api"] in resp.url:
+            _trace["resp"] += 1
+        _orig_on_response(resp)
 
     page.on("request", on_request)
     page.on("response", on_response)
@@ -162,9 +204,14 @@ def _capture(page, spec: dict, timeout_ms: int = 20000) -> dict | None:
             break
 
     waited = 0
-    while (not hit or hit.get("json") is None) and waited < timeout_ms:
+    # 空数组也算「没拿到」：蚂蚁第一次返回 content:[]，第二次才带数据
+    while (not hit or hit.get("json") is None or _json_size(hit["json"]) == 0) and waited < timeout_ms:
         page.wait_for_timeout(1000)
         waited += 1000
+    # 宽限期：等可能更完整的后续响应（同一接口多次调用时取数据最多的那条）
+    page.wait_for_timeout(int(spec.get("grace_ms", 4000)))
+    if spec.get("debug"):
+        print(f"      [debug] 匹配请求 {_trace['req']} 次 / 响应 {_trace['resp']} 次 / 最终 size={_json_size(hit.get('json')) if hit else None}")
     for _ in range(3):
         try:
             page.remove_listener("request", on_request)
