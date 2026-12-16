@@ -93,6 +93,29 @@ TEMPLATE = """<!DOCTYPE html>
   .pager button.active{background:var(--blue);color:#fff;border-color:var(--blue);font-weight:600}
   .pager button:disabled{opacity:.4;cursor:default}
   .pager .info{color:var(--muted);font-size:12px;margin-left:8px}
+
+  .trend-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}
+  .trend-btn{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 14px;
+             font-size:13px;font-weight:600;color:var(--text);cursor:pointer;display:flex;align-items:center;gap:6px}
+  .trend-btn:hover{border-color:var(--blue);color:var(--blue)}
+  .trend-btn .caret{transition:transform .15s;font-size:11px}
+  .trend-btn.open .caret{transform:rotate(180deg)}
+  .trend-hint{color:var(--muted);font-size:12px}
+  .trend-panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+               margin:0 0 14px}
+  .trend-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}
+  .trend-controls label{color:var(--muted);font-size:12px;margin-right:4px}
+  .trend-controls input,.trend-controls select{padding:6px 8px;border:1px solid var(--line);border-radius:6px;
+       font-size:13px;background:#fff;color:var(--text)}
+  .trend-controls input[type=search]{min-width:180px}
+  .trend-controls .spacer{flex:1}
+  .trend-note{color:var(--muted);font-size:12px}
+  .chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:860px){.chart-grid{grid-template-columns:1fr}}
+  .chart-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fff}
+  .chart-title{font-size:13px;font-weight:600;margin-bottom:2px;display:flex;justify-content:space-between;align-items:baseline}
+  .chart-sub{color:var(--muted);font-weight:400;font-size:12px}
+  .chart svg{width:100%;height:auto;display:block}
   footer{color:var(--muted);font-size:12px;padding:0 24px 30px}
 </style>
 </head>
@@ -104,6 +127,30 @@ TEMPLATE = """<!DOCTYPE html>
 
 <div class="wrap">
   <div class="stats" id="stats"></div>
+
+  <div class="trend-bar">
+    <button id="btn-trend" class="trend-btn">📈 岗位变化趋势 <span class="caret">▾</span></button>
+    <span class="trend-hint">近 7 天 / 近 30 天 · 可按关键词、公司、地区筛选</span>
+  </div>
+  <div id="trend-panel" class="trend-panel" hidden>
+    <div class="trend-controls">
+      <span><label>关键词</label><input type="search" id="t-q" placeholder="岗位 / JD 关键词，如 SQL、策略"></span>
+      <span><label>公司</label><select id="t-company"></select></span>
+      <span><label>地区</label><select id="t-city"></select></span>
+      <span class="spacer"></span>
+      <span class="trend-note">按官网发布日期统计每日新增岗位数</span>
+    </div>
+    <div class="chart-grid">
+      <div class="chart-card">
+        <div class="chart-title">近 7 天 <span class="chart-sub" id="sum7"></span></div>
+        <div id="chart7" class="chart"></div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">近 30 天 <span class="chart-sub" id="sum30"></span></div>
+        <div id="chart30" class="chart"></div>
+      </div>
+    </div>
+  </div>
 
   <div class="filters">
     <input type="search" id="q" placeholder="搜索岗位 / 公司 / JD 关键词，如 SQL、策略、TikTok">
@@ -270,6 +317,121 @@ function pageButtons(totalPages){
   </div>`;
 }
 
+
+const TREND_TODAY = "__TODAY__";
+
+function trendDateKey(d){
+  return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
+}
+function trendParseDate(s){
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(s || "");
+  if (!m) return null;
+  return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+function trendDayOf(d){
+  const pt = (d.publish_time || "").slice(0, 10);
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(pt)) {
+    const x = trendParseDate(pt);
+    if (x) return trendDateKey(x);
+  }
+  const n = Number(d.published_days);
+  if (d.published_days !== "" && d.published_days !== null && d.published_days !== undefined && isFinite(n) && n >= 0) {
+    const t = trendParseDate(TREND_TODAY);
+    if (t) { t.setDate(t.getDate() - n); return trendDateKey(t); }
+  }
+  return "";
+}
+function trendFilteredRows(){
+  const q = ($("t-q").value || "").trim().toLowerCase();
+  const company = $("t-company").value;
+  const city = $("t-city").value;
+  return DATA.filter(d => {
+    if (company && d.company !== company) return false;
+    if (city && !(d.city || "").includes(city)) return false;
+    if (q) {
+      const blob = ((d.title||"") + " " + (d.company||"") + " " + (d.city||"") + " " +
+                    (d.description||"") + " " + (d.requirement||"") + " " + (d.reasons||"")).toLowerCase();
+      if (!blob.includes(q)) return false;
+    }
+    return true;
+  });
+}
+function trendSeries(rows, days){
+  const end = trendParseDate(TREND_TODAY) || new Date();
+  const out = [], idx = {};
+  for (let i = days; i >= 0; i--) {
+    const d = new Date(end.getFullYear(), end.getMonth(), end.getDate());
+    d.setDate(d.getDate() - i);
+    const k = trendDateKey(d);
+    idx[k] = out.length;
+    out.push({date: k, label: String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"), count: 0});
+  }
+  rows.forEach(r => { const k = trendDayOf(r); if (k in idx) out[idx[k]].count++; });
+  return out;
+}
+function trendChart(series, wide){
+  const W = 560, H = 190, PL = 34, PR = 14, PT = 14, PB = 26;
+  const iw = W - PL - PR, ih = H - PT - PB;
+  const max = Math.max(1, ...series.map(s => s.count));
+  const yMax = Math.max(1, Math.ceil(max * 1.15));
+  const x = i => PL + (series.length <= 1 ? iw / 2 : iw * i / (series.length - 1));
+  const y = v => PT + ih - (v / yMax) * ih;
+  let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="每日新增岗位数趋势">';
+  for (let g = 0; g <= 4; g++) {
+    const v = Math.round(yMax * g / 4);
+    const yy = y(v).toFixed(1);
+    svg += '<line x1="' + PL + '" y1="' + yy + '" x2="' + (W - PR) + '" y2="' + yy + '" stroke="#eef0f3" stroke-width="1"/>';
+    svg += '<text x="' + (PL - 6) + '" y="' + (Number(yy) + 3) + '" text-anchor="end" font-size="10" fill="#8a94a6">' + v + '</text>';
+  }
+  series.forEach((s, i) => {
+    const show = wide ? (i === 0 || i === series.length - 1 || i % 5 === 0) : true;
+    if (!show) return;
+    const anchor = i === 0 ? "start" : (i === series.length - 1 ? "end" : "middle");
+    const dx = i === 0 ? -4 : (i === series.length - 1 ? 4 : 0);
+    svg += '<text x="' + (x(i) + dx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '" font-size="10" fill="#8a94a6">' + s.label + '</text>';
+  });
+  const pts = series.map((s, i) => x(i).toFixed(1) + ',' + y(s.count).toFixed(1)).join(" ");
+  svg += '<polyline points="' + pts + '" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+  series.forEach((s, i) => {
+    svg += '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(s.count).toFixed(1) + '" r="2.6" fill="#fff" stroke="#2563eb" stroke-width="1.6"><title>' +
+           s.date + '：' + s.count + ' 个岗位</title></circle>';
+  });
+  svg += '</svg>';
+  return svg;
+}
+function trendRangeText(series){
+  if (!series.length) return "";
+  return series[0].date.slice(5) + " ~ " + series[series.length - 1].date.slice(5);
+}
+function renderTrend(){
+  const rows = trendFilteredRows();
+  const s7 = trendSeries(rows, 7), s30 = trendSeries(rows, 30);
+  $("sum7").textContent = "合计 " + s7.reduce((a, b) => a + b.count, 0) + " 个 · " + trendRangeText(s7);
+  $("sum30").textContent = "合计 " + s30.reduce((a, b) => a + b.count, 0) + " 个 · " + trendRangeText(s30);
+  $("chart7").innerHTML = trendChart(s7, false);
+  $("chart30").innerHTML = trendChart(s30, true);
+}
+function initTrend(){
+  const setOpts = (id, values) => {
+    $(id).innerHTML = '<option value="">全部</option>' +
+      values.map(v => '<option value="' + v + '">' + v + '</option>').join("");
+  };
+  setOpts("t-company", uniq(DATA.map(d => d.company)));
+  setOpts("t-city", uniq(DATA.map(d => (d.city || "").split("/")[0].trim())));
+  const btn = $("btn-trend");
+  btn.addEventListener("click", () => {
+    const panel = $("trend-panel");
+    panel.hidden = !panel.hidden;
+    btn.classList.toggle("open", !panel.hidden);
+    if (!panel.hidden) renderTrend();
+  });
+  ["t-q", "t-company", "t-city"].forEach(id => {
+    $(id).addEventListener("input", renderTrend);
+    $(id).addEventListener("change", renderTrend);
+  });
+  renderTrend();
+}
+
 function render(){
   const rows = currentRows();
   renderStats(rows);
@@ -372,6 +534,7 @@ function bind(){
 
 initFilters();
 bind();
+initTrend();
 render();
 </script>
 </body>
@@ -445,6 +608,27 @@ def load_rows(csv_path: Path) -> list[dict]:
     return rows
 
 
+def trend_anchor(rows: list[dict]) -> str:
+    """图表的时间锚点：官网抓取日（publish_time + published_days 的众数），
+    这样「近 7 天 / 近 30 天」与统计卡的 published_days 口径一致。"""
+    from collections import Counter
+    from datetime import date, timedelta
+
+    c: Counter = Counter()
+    for r in rows:
+        pt = (r.get("publish_time") or "").strip()[:10]
+        try:
+            d = date.fromisoformat(pt)
+            days = int(r.get("published_days") or -1)
+        except Exception:
+            continue
+        if days >= 0:
+            c[d + timedelta(days=days)] += 1
+    if not c:
+        return datetime.now().strftime("%Y-%m-%d")
+    return c.most_common(1)[0][0].isoformat()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--csv", help="数据来源 CSV；不传则用 data/exports 里最新的")
@@ -477,6 +661,7 @@ def main() -> int:
     html = (TEMPLATE
             .replace("__DATA__", json.dumps(rows, ensure_ascii=False))
             .replace("__GENERATED__", datetime.now().strftime("%Y-%m-%d %H:%M"))
+            .replace("__TODAY__", trend_anchor(rows))
             .replace("__TOTAL__", str(len(rows))))
 
     out = Path(args.out)
