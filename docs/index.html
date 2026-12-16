@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>实习岗位看板 · 2026-12-16 12:25</title>
+<title>实习岗位看板 · 2026-12-16 13:14</title>
 <style>
   :root{
     --bg:#f5f6f8; --card:#fff; --line:#e4e7ed; --text:#1f2329; --muted:#6b7280;
@@ -96,7 +96,7 @@
 <body>
 <header>
   <h1>实习岗位看板</h1>
-  <div class="sub">生成时间 2026-12-16 12:25 ｜ 数据来源：公司官网 ｜ 共 438 个岗位（点标题直达官网）</div>
+  <div class="sub">生成时间 2026-12-16 13:14 ｜ 数据来源：公司官网 ｜ 共 438 个岗位（点标题直达官网）</div>
 </header>
 
 <div class="wrap">
@@ -104,29 +104,26 @@
 
   <div class="trend-bar">
     <button id="btn-trend" class="trend-btn">📈 岗位变化趋势 <span class="caret">▾</span></button>
-    <span class="trend-hint">近 7 天 / 近 30 天 · 可按关键词、公司、地区筛选</span>
+    <span class="trend-hint">点击展开 · 每日新增岗位数（按官网发布日期）· 可设置时间区间</span>
   </div>
   <div id="trend-panel" class="trend-panel" hidden>
     <div class="trend-controls">
-      <span><label>关键词</label><input type="search" id="t-q" placeholder="岗位 / JD 关键词，如 SQL、策略"></span>
+      <span><label>关键词</label><select id="t-q"></select></span>
       <span><label>公司</label><select id="t-company"></select></span>
       <span><label>地区</label><select id="t-city"></select></span>
+      <span><label>开始</label><select id="t-start"></select></span>
+      <span><label>结束</label><select id="t-end"></select></span>
       <span class="spacer"></span>
       <span class="trend-note">按官网发布日期统计每日新增岗位数</span>
     </div>
-    <div class="chart-grid">
-      <div class="chart-card">
-        <div class="chart-title">近 7 天 <span class="chart-sub" id="sum7"></span></div>
-        <div id="chart7" class="chart"></div>
-      </div>
-      <div class="chart-card">
-        <div class="chart-title">近 30 天 <span class="chart-sub" id="sum30"></span></div>
-        <div id="chart30" class="chart"></div>
-      </div>
+    <div class="chart-card">
+      <div class="chart-title">每日新增岗位数 <span class="chart-sub" id="sumTrend"></span></div>
+      <div id="chartTrend" class="chart"></div>
     </div>
   </div>
 
   <div class="filters">
+
     <input type="search" id="q" placeholder="搜索岗位 / 公司 / JD 关键词，如 SQL、策略、TikTok">
     <span><label>公司</label><select id="f-company"></select></span>
     <span><label>方向</label><select id="f-category"></select></span>
@@ -293,6 +290,8 @@ function pageButtons(totalPages){
 
 
 const TREND_TODAY = "2026-12-15";
+const TREND_KEYWORDS = ["", "数据分析", "商业分析", "数据科学", "策略运营", "经营分析", "用户增长", "风控策略",
+                        "SQL", "电商", "内容", "创作者", "直播", "实验", "补贴", "激励"];
 
 function trendDateKey(d){
   return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0");
@@ -315,13 +314,23 @@ function trendDayOf(d){
   }
   return "";
 }
+function trendKeywordValue(){
+  const sel = $("t-q");
+  const v = sel.value;
+  if (v === "__custom__") {
+    const opt = sel.options[sel.selectedIndex];
+    return (opt && opt.dataset.q || "").trim().toLowerCase();
+  }
+  return (v || "").trim().toLowerCase();
+}
 function trendFilteredRows(){
-  const q = ($("t-q").value || "").trim().toLowerCase();
+  const q = trendKeywordValue();
   const company = $("t-company").value;
   const city = $("t-city").value;
   return DATA.filter(d => {
     if (company && d.company !== company) return false;
-    if (city && !(d.city || "").includes(city)) return false;
+    if (city === "__none__") { if ((d.city || "").trim()) return false; }
+    else if (city && !(d.city || "").includes(city)) return false;
     if (q) {
       const blob = ((d.title||"") + " " + (d.company||"") + " " + (d.city||"") + " " +
                     (d.description||"") + " " + (d.requirement||"") + " " + (d.reasons||"")).toLowerCase();
@@ -330,76 +339,160 @@ function trendFilteredRows(){
     return true;
   });
 }
-function trendSeries(rows, days){
+function trendDateList(){
   const end = trendParseDate(TREND_TODAY) || new Date();
-  const out = [], idx = {};
-  for (let i = days; i >= 0; i--) {
+  const out = [];
+  for (let i = 0; i < 180; i++) {
     const d = new Date(end.getFullYear(), end.getMonth(), end.getDate());
     d.setDate(d.getDate() - i);
-    const k = trendDateKey(d);
-    idx[k] = out.length;
-    out.push({date: k, label: String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"), count: 0});
+    out.push(trendDateKey(d));
   }
-  rows.forEach(r => { const k = trendDayOf(r); if (k in idx) out[idx[k]].count++; });
   return out;
 }
-function trendChart(series, wide){
-  const W = 560, H = 190, PL = 34, PR = 14, PT = 14, PB = 26;
+function trendSeries(rows, startStr, endStr){
+  const start = trendParseDate(startStr), end = trendParseDate(endStr);
+  const series = [], idx = {};
+  let missing = 0;
+  if (!start || !end || start > end) return {series: series, missing: 0};
+  for (let d = new Date(start.getTime()); d <= end; d.setDate(d.getDate() + 1)) {
+    const k = trendDateKey(d);
+    idx[k] = series.length;
+    series.push({date: k, label: String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"), count: 0});
+  }
+  rows.forEach(r => {
+    const k = trendDayOf(r);
+    if (!k) { missing++; return; }
+    if (k in idx) series[idx[k]].count++;
+  });
+  return {series: series, missing: missing};
+}
+function trendNiceStep(x){
+  const mag = Math.pow(10, Math.floor(Math.log10(Math.max(x, 1e-9))));
+  const f = x / mag;
+  const nf = f <= 1 ? 1 : (f <= 2 ? 2 : (f <= 5 ? 5 : 10));
+  return nf * mag;
+}
+function trendChartSvg(series){
+  const W = 1000, H = 260, PL = 46, PR = 18, PT = 16, PB = 30;
   const iw = W - PL - PR, ih = H - PT - PB;
-  const max = Math.max(1, ...series.map(s => s.count));
-  const yMax = Math.max(1, Math.ceil(max * 1.15));
+  const max = Math.max(0, ...series.map(s => s.count));
+  let tickStep = 1, yMax = 4;
+  if (max > 0) {
+    tickStep = Math.max(1, trendNiceStep(max / 4));
+    yMax = Math.ceil(max / tickStep) * tickStep;
+  }
   const x = i => PL + (series.length <= 1 ? iw / 2 : iw * i / (series.length - 1));
   const y = v => PT + ih - (v / yMax) * ih;
   let svg = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="每日新增岗位数趋势">';
-  for (let g = 0; g <= 4; g++) {
-    const v = Math.round(yMax * g / 4);
+  for (let v = 0; v <= yMax + 1e-9; v += tickStep) {
     const yy = y(v).toFixed(1);
     svg += '<line x1="' + PL + '" y1="' + yy + '" x2="' + (W - PR) + '" y2="' + yy + '" stroke="#eef0f3" stroke-width="1"/>';
-    svg += '<text x="' + (PL - 6) + '" y="' + (Number(yy) + 3) + '" text-anchor="end" font-size="10" fill="#8a94a6">' + v + '</text>';
+    svg += '<text x="' + (PL - 8) + '" y="' + (Number(yy) + 3) + '" text-anchor="end" font-size="11" fill="#8a94a6">' + v + '</text>';
   }
-  series.forEach((s, i) => {
-    const show = wide ? (i === 0 || i === series.length - 1 || i % 5 === 0) : true;
-    if (!show) return;
-    const anchor = i === 0 ? "start" : (i === series.length - 1 ? "end" : "middle");
-    const dx = i === 0 ? -4 : (i === series.length - 1 ? 4 : 0);
-    svg += '<text x="' + (x(i) + dx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '" font-size="10" fill="#8a94a6">' + s.label + '</text>';
+  const n = series.length;
+  const nLabels = Math.min(8, n);
+  const stepI = n <= 1 ? 1 : Math.ceil((n - 1) / Math.max(1, nLabels - 1));
+  const idxs = [];
+  for (let i = 0; i < n; i += stepI) idxs.push(i);
+  if (n > 0 && idxs[idxs.length - 1] !== n - 1) {
+    if (n - 1 - idxs[idxs.length - 1] < stepI * 0.6) idxs.pop();
+    idxs.push(n - 1);
+  }
+  idxs.forEach(i => {
+    const s = series[i];
+    const anchor = i === 0 ? "start" : (i === n - 1 ? "end" : "middle");
+    const dx = i === 0 ? -4 : (i === n - 1 ? 4 : 0);
+    svg += '<text x="' + (x(i) + dx).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="' + anchor + '" font-size="11" fill="#8a94a6">' + s.label + '</text>';
   });
   const pts = series.map((s, i) => x(i).toFixed(1) + ',' + y(s.count).toFixed(1)).join(" ");
   svg += '<polyline points="' + pts + '" fill="none" stroke="#2563eb" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
   series.forEach((s, i) => {
-    svg += '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(s.count).toFixed(1) + '" r="2.6" fill="#fff" stroke="#2563eb" stroke-width="1.6"><title>' +
+    svg += '<circle cx="' + x(i).toFixed(1) + '" cy="' + y(s.count).toFixed(1) + '" r="' + (series.length > 45 ? 2 : 2.8) + '" fill="#fff" stroke="#2563eb" stroke-width="1.6"><title>' +
            s.date + '：' + s.count + ' 个岗位</title></circle>';
   });
   svg += '</svg>';
   return svg;
 }
-function trendRangeText(series){
-  if (!series.length) return "";
-  return series[0].date.slice(5) + " ~ " + series[series.length - 1].date.slice(5);
-}
 function renderTrend(){
   const rows = trendFilteredRows();
-  const s7 = trendSeries(rows, 7), s30 = trendSeries(rows, 30);
-  $("sum7").textContent = "合计 " + s7.reduce((a, b) => a + b.count, 0) + " 个 · " + trendRangeText(s7);
-  $("sum30").textContent = "合计 " + s30.reduce((a, b) => a + b.count, 0) + " 个 · " + trendRangeText(s30);
-  $("chart7").innerHTML = trendChart(s7, false);
-  $("chart30").innerHTML = trendChart(s30, true);
+  let start = $("t-start").value, end = $("t-end").value;
+  if (start && end && start > end) {
+    const t = start; start = end; end = t;
+    $("t-start").value = start; $("t-end").value = end;
+  }
+  const res = trendSeries(rows, start, end);
+  const series = res.series || [];
+  const total = series.reduce((a, b) => a + b.count, 0);
+  let sub = "合计 " + total + " 个";
+  if (series.length) sub += " · " + series[0].date.slice(5) + " ~ " + series[series.length - 1].date.slice(5);
+  if (res.missing > 0) sub += " · 另有 " + res.missing + " 个无发布日期未计入";
+  $("sumTrend").textContent = sub;
+  if (!series.length) { $("chartTrend").innerHTML = '<div class="empty" style="padding:24px">请选择有效的起止日期</div>'; return; }
+  $("chartTrend").innerHTML = trendChartSvg(series);
+}
+function setTrendKeyword(q){
+  q = (q || "").trim();
+  const sel = $("t-q");
+  const stale = [...sel.options].find(o => o.dataset && o.dataset.custom === "1");
+  if (stale) stale.remove();
+  if (!q) { sel.value = ""; return; }
+  const hit = [...sel.options].find(o => o.dataset && o.dataset.custom !== "1" &&
+                                         (o.value || "").toLowerCase() === q.toLowerCase());
+  if (hit) { sel.value = hit.value; return; }
+  const opt = document.createElement("option");
+  opt.value = "__custom__";
+  opt.textContent = "搜索：" + q;
+  opt.dataset.custom = "1";
+  opt.dataset.q = q;
+  sel.appendChild(opt);
+  sel.value = "__custom__";
+}
+function syncTrendFromMain(){
+  const setIf = (id, val) => {
+    const el = $(id);
+    el.value = [...el.options].some(o => o.value === val) ? val : "";
+  };
+  setIf("t-company", $("f-company").value);
+  const city = $("f-city").value;
+  if (city) setIf("t-city", city); else setIf("t-city", "");
+  const kw = $("f-category").value || $("q").value;
+  setTrendKeyword(kw);
+}
+function syncTrendIfOpen(){
+  const panel = $("trend-panel");
+  if (panel && !panel.hidden) { syncTrendFromMain(); renderTrend(); }
 }
 function initTrend(){
   const setOpts = (id, values) => {
     $(id).innerHTML = '<option value="">全部</option>' +
       values.map(v => '<option value="' + v + '">' + v + '</option>').join("");
   };
+  $("t-q").innerHTML = TREND_KEYWORDS.map(v =>
+    '<option value="' + v + '">' + (v === "" ? "全部" : v) + '</option>').join("");
   setOpts("t-company", uniq(DATA.map(d => d.company)));
-  setOpts("t-city", uniq(DATA.map(d => (d.city || "").split("/")[0].trim())));
+  const cities = uniq(DATA.map(d => (d.city || "").split("/")[0].trim()).filter(Boolean));
+  setOpts("t-city", cities);
+  if (DATA.some(d => !(d.city || "").trim())) {
+    $("t-city").insertAdjacentHTML("beforeend", '<option value="__none__">未标注（无城市）</option>');
+  }
+  const dates = trendDateList();
+  const dateHtml = dates.map(d => '<option value="' + d + '">' + d.slice(5) + '</option>').join("");
+  $("t-start").innerHTML = dateHtml;
+  $("t-end").innerHTML = dateHtml;
+  $("t-end").value = TREND_TODAY;
+  const endD = trendParseDate(TREND_TODAY) || new Date();
+  const startD = new Date(endD.getFullYear(), endD.getMonth(), endD.getDate());
+  startD.setDate(startD.getDate() - 29);
+  $("t-start").value = trendDateKey(startD);
+
   const btn = $("btn-trend");
   btn.addEventListener("click", () => {
     const panel = $("trend-panel");
     panel.hidden = !panel.hidden;
     btn.classList.toggle("open", !panel.hidden);
-    if (!panel.hidden) renderTrend();
+    if (!panel.hidden) { syncTrendFromMain(); renderTrend(); }
   });
-  ["t-q", "t-company", "t-city"].forEach(id => {
+  ["t-q", "t-company", "t-city", "t-start", "t-end"].forEach(id => {
     $(id).addEventListener("input", renderTrend);
     $(id).addEventListener("change", renderTrend);
   });
@@ -407,6 +500,7 @@ function initTrend(){
 }
 
 function render(){
+
   const rows = currentRows();
   renderStats(rows);
   if (!rows.length) {
@@ -444,7 +538,7 @@ function bind(){
     render();
   });
   ["q","f-company","f-category","f-city","f-days","f-score"].forEach(id => {
-    const handler = () => { page = 1; render(); };
+    const handler = () => { page = 1; render(); syncTrendIfOpen(); };
     $(id).addEventListener("input", handler);
     $(id).addEventListener("change", handler);
   });
@@ -455,6 +549,7 @@ function bind(){
     pageSize = 20;
     page = 1;
     render();
+    syncTrendIfOpen();
   };
   $("btn-csv").onclick = () => {
     const rows = currentRows();
