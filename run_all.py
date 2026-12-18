@@ -178,11 +178,17 @@ def main() -> int:
                 page = ctx.new_page()
                 total = 0
                 for kw in KEYWORDS:
-                    jobs = bd.scan(page, kw, limit=100, max_pages=min(args.pages, 10), verbose=False)
+                    try:
+                        jobs = bd.scan(page, kw, limit=100, max_pages=min(args.pages, 10), verbose=False)
+                    except Exception as exc:
+                        say(f"      ⚠️ 关键词「{kw}」失败 {type(exc).__name__}: {str(exc)[:60]}")
+                        continue
                     total += len(jobs)
                     all_jobs.extend(dict(vars(j)) if not isinstance(j, dict) else j for j in jobs)
                 page.close()
                 say(f"      → {total} 条")
+                if total == 0:
+                    say("      ⚠️ 字节本轮 0 条，合并快照时会沿用上一版数据")
             except Exception as exc:
                 say(f"      ⚠️ 字节失败 {type(exc).__name__}: {str(exc)[:70]}")
 

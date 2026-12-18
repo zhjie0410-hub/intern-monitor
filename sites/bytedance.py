@@ -137,7 +137,16 @@ def scan(page, keyword: str, *, limit: int = 100, max_pages: int = 40, verbose: 
 
     for cur in range(1, max_pages + 1):
         bucket.clear()
-        page.goto(BASE.format(kw=keyword, cur=cur, limit=limit), wait_until="domcontentloaded", timeout=45000)
+        for attempt in range(1, 4):
+            try:
+                page.goto(BASE.format(kw=keyword, cur=cur, limit=limit), wait_until="domcontentloaded", timeout=60000)
+                break
+            except Exception as exc:
+                if attempt >= 3:
+                    raise
+                if verbose:
+                    print(f"      第 {cur} 页打开失败（{type(exc).__name__}），第 {attempt} 次重试…")
+                page.wait_for_timeout(3000)
         page.wait_for_timeout(2600)
         records: list[dict] = []
         for payload in bucket:

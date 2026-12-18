@@ -43,12 +43,12 @@ jobs:
         run: |
           python run_all.py --pages 111
 
-      - name: 生成看板到 docs/index.html
+      - name: 合并快照并生成看板
         run: |
           LATEST=$(ls -t data/exports/jobs-*.csv | head -1)
           echo "最新数据：$LATEST"
           mkdir -p data/latest
-          cp "$LATEST" data/latest/jobs.csv
+          python tools/merge_snapshot.py --new "$LATEST" --old data/latest/jobs.csv --out data/latest/jobs.csv
           python tools/build_dashboard.py --csv data/latest/jobs.csv --out docs/index.html
 
       - name: 提交结果
