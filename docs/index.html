@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>实习岗位看板 · 2026-12-18 03:08</title>
+<title>实习岗位看板 · 2026-12-18 17:42</title>
 <style>
   :root{
     --bg:#f5f6f8; --card:#fff; --line:#e4e7ed; --text:#1f2329; --muted:#6b7280;
@@ -96,7 +96,7 @@
 <body>
 <header>
   <h1>实习岗位看板</h1>
-  <div class="sub">生成时间 2026-12-18 03:08 ｜ 数据来源：公司官网 ｜ 共 436 个岗位（点标题直达官网）</div>
+  <div class="sub">生成时间 2026-12-18 17:42 ｜ 数据来源：公司官网 ｜ 共 436 个岗位（点标题直达官网）</div>
 </header>
 
 <div class="wrap">
@@ -213,8 +213,19 @@ function currentRows(){
 
   rows.sort((a,b) => {
     let va = a[sortKey], vb = b[sortKey];
-    if (sortKey === "published_days" || sortKey === "score") { va = Number(va)||0; vb = Number(vb)||0; }
-    else { va = String(va||""); vb = String(vb||""); }
+    if (sortKey === "fresh_days" || sortKey === "published_days") {
+      // 天数必须按数字比较（否则 "10" < "2"），且无发布时间的 (-1/空) 永远排最后
+      const na = Number(va), nb = Number(vb);
+      const ma = !isFinite(na) || na < 0, mb = !isFinite(nb) || nb < 0;
+      if (ma && mb) return 0;
+      if (ma) return 1;
+      if (mb) return -1;
+      va = na; vb = nb;
+    } else if (sortKey === "score") {
+      va = Number(va)||0; vb = Number(vb)||0;
+    } else {
+      va = String(va||""); vb = String(vb||"");
+    }
     if (va < vb) return -1 * sortDir;
     if (va > vb) return 1 * sortDir;
     return 0;
@@ -586,7 +597,7 @@ function bind(){
     const th = e.target.closest("th[data-sort]");
     if (th) {
       const key = th.dataset.sort;
-      if (sortKey === key) sortDir *= -1; else { sortKey = key; sortDir = key === "published_days" ? 1 : -1; }
+      if (sortKey === key) sortDir *= -1; else { sortKey = key; sortDir = (key === "fresh_days" || key === "published_days") ? 1 : -1; }
       page = 1;
       render();
       return;
