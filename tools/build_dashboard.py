@@ -239,8 +239,19 @@ function currentRows(){
 
   rows.sort((a,b) => {
     let va = a[sortKey], vb = b[sortKey];
-    if (sortKey === "published_days" || sortKey === "score") { va = Number(va)||0; vb = Number(vb)||0; }
-    else { va = String(va||""); vb = String(vb||""); }
+    if (sortKey === "fresh_days" || sortKey === "published_days") {
+      // 天数必须按数字比较（否则 "10" < "2"），且无发布时间的 (-1/空) 永远排最后
+      const na = Number(va), nb = Number(vb);
+      const ma = !isFinite(na) || na < 0, mb = !isFinite(nb) || nb < 0;
+      if (ma && mb) return 0;
+      if (ma) return 1;
+      if (mb) return -1;
+      va = na; vb = nb;
+    } else if (sortKey === "score") {
+      va = Number(va)||0; vb = Number(vb)||0;
+    } else {
+      va = String(va||""); vb = String(vb||"");
+    }
     if (va < vb) return -1 * sortDir;
     if (va > vb) return 1 * sortDir;
     return 0;
@@ -612,7 +623,7 @@ function bind(){
     const th = e.target.closest("th[data-sort]");
     if (th) {
       const key = th.dataset.sort;
-      if (sortKey === key) sortDir *= -1; else { sortKey = key; sortDir = key === "published_days" ? 1 : -1; }
+      if (sortKey === key) sortDir *= -1; else { sortKey = key; sortDir = (key === "fresh_days" || key === "published_days") ? 1 : -1; }
       page = 1;
       render();
       return;
