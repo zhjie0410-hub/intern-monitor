@@ -205,6 +205,18 @@ def main() -> int:
             except Exception as exc:
                 say(f"      ⚠️ 腾讯失败 {type(exc).__name__}: {str(exc)[:70]}")
 
+        if want_legacy("滴滴"):
+            try:
+                from sites import didi as dd
+                say(f"\n{'=' * 70}\n[滴滴] 老适配器（Moka DOM，全部实习岗）")
+                page = ctx.new_page()
+                jobs = dd.scan(page, max_pages=min(args.pages, 10))
+                page.close()
+                all_jobs.extend(dict(vars(j)) if not isinstance(j, dict) else j for j in jobs)
+                say(f"      → {len(jobs)} 条")
+            except Exception as exc:
+                say(f"      ⚠️ 滴滴失败 {type(exc).__name__}: {str(exc)[:70]}")
+
         browser.close()
 
     # 方向过滤 + 打分
