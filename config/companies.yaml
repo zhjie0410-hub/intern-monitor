@@ -108,9 +108,12 @@ companies:
   - slug: baidu
     name: 百度
     entry: https://talent.baidu.com/jobs/list?recruitType=INTERN
-    enabled: false
-    status: dropped
-    note: 按决定放弃（SSR 只能拿首屏 10 条，接口在 webpack 动态 chunk；F12 黑屏无法人工取包）
+    mode: http
+    api: POST https://talent.baidu.com/httservice/getPostListNew（recruitType=INTERN, pageSize=20）
+    has_publish_time: true
+    enabled: true
+    status: api-ok
+    note: 2026-12-27 接入；451 条实习，pageSize 最大 20；列表接口自带职责/要求；详情 /jobs/detail/INTERN/{postId}
 
   - slug: jd
     name: 京东
@@ -150,7 +153,7 @@ companies:
     has_publish_time: null
     enabled: false
     status: paused
-    note: 「留用实习生」暂未开启，当前无实习岗
+    note: 2026-12-27 复查：留用实习生暂未开启，当前无实习岗
 
   - slug: shein
     name: SHEIN

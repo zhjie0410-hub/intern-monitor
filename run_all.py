@@ -217,6 +217,16 @@ def main() -> int:
             except Exception as exc:
                 say(f"      ⚠️ 滴滴失败 {type(exc).__name__}: {str(exc)[:70]}")
 
+        if want_legacy("百度"):
+            try:
+                from sites import baidu as bd
+                say(f"\n{'=' * 70}\n[百度] 老适配器（纯 HTTP 分页）")
+                jobs = bd.scan(verbose=True)
+                all_jobs.extend(dict(vars(j)) if not isinstance(j, dict) else j for j in jobs)
+                say(f"      → {len(jobs)} 条")
+            except Exception as exc:
+                say(f"      ⚠️ 百度失败 {type(exc).__name__}: {str(exc)[:70]}")
+
         browser.close()
 
     # 方向过滤 + 打分
