@@ -17,12 +17,20 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 EXPORTS = ROOT / "data" / "exports"
 OUT_DEFAULT = ROOT / "data" / "dashboard" / "看板.html"
+
+BJ = timezone(timedelta(hours=8))
+
+
+def now_bj() -> datetime:
+    """看板显示统一用北京时间（GitHub runner 默认是 UTC）。"""
+    return datetime.now(timezone.utc).astimezone(BJ)
+
 
 TEMPLATE = """<!DOCTYPE html>
 <html lang="zh-CN">
@@ -679,12 +687,19 @@ def pick_direction(title: str, rules: list[tuple[str, list[str]]]) -> str:
 
 def load_rows(csv_path: Path) -> list[dict]:
     rows = []
+    today_bj = now_bj().date()
     with csv_path.open(encoding="utf-8-sig", newline="") as fh:
         for r in csv.DictReader(fh):
             try:
                 days = int(r.get("published_days") or -1)
             except ValueError:
                 days = -1
+            # 用北京时间重算「发布距今天数」，避免 runner UTC 把日期算成前一天
+            try:
+                pt = (r.get("publish_time") or "").strip()[:10]
+                days = (today_bj - date.fromisoformat(pt)).days
+            except Exception:
+                pass
             try:
                 score = float(r.get("score") or 0)
             except ValueError:
@@ -731,7 +746,7 @@ def trend_anchor(rows: list[dict]) -> str:
         if days >= 0:
             c[d + timedelta(days=days)] += 1
     if not c:
-        return datetime.now().strftime("%Y-%m-%d")
+        return now_bj().strftime("%Y-%m-%d")
     return c.most_common(1)[0][0].isoformat()
 
 
@@ -766,7 +781,7 @@ def main() -> int:
     print(f"方向过滤：{before} → {len(rows)}（只保留 {'、'.join(n for n, _ in rules)}）")
     html = (TEMPLATE
             .replace("__DATA__", json.dumps(rows, ensure_ascii=False))
-            .replace("__GENERATED__", datetime.now().strftime("%Y-%m-%d %H:%M"))
+            .replace("__GENERATED__", now_bj().strftime("%Y-%m-%d %H:%M"))
             .replace("__TODAY__", trend_anchor(rows))
             .replace("__TOTAL__", str(len(rows))))
 
